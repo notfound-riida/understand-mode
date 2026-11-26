@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // understand-mode ローカルサーバー
 // 使い方: node server.js --dir <作業フォルダ> --session <メインのセッションID> --cwd <プロジェクトのパス> [--port 0] [--no-open]
+//         node server.js --cleanup <作業フォルダ>   … 終わったあとの片付け（サーバーを止めて作業フォルダを消す）
 // 依存パッケージなし（Node 18+ の標準モジュールのみ）
 
 'use strict';
@@ -13,6 +14,7 @@ const { spawn, execFile } = require('child_process');
 
 // ---------- 引数と設定 ----------
 const args = parseArgs(process.argv.slice(2));
+if (args.cleanup) process.exit(cleanup(args.cleanup));
 const WORK_DIR = path.resolve(args.dir || fs.mkdtempSync(path.join(os.tmpdir(), 'understand-')));
 const PROJECT_CWD = path.resolve(args.cwd || process.cwd());
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -33,7 +35,9 @@ const FORK_EFFORT = 'low';
 
 // 以下はアプリがユーザーにした約束なので、変えられないようにしている。
 // 承認前は、ファイル編集もコマンド実行もさせない
-const ASK_DISALLOWED = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
+// 読んだ内容に仕込まれた指示で外部へ書き込まないよう、MCP と WebFetch も禁じる（ローカルパッチ）
+const ASK_DISALLOWED = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'WebFetch',
+  'mcp__plugin_github_github', 'mcp__claude_ai_Notion', 'mcp__claude_ai_Slack', 'mcp__plugin_playwright_playwright'];
 // 承認して実行するときも、編集だけは禁じる。許可は足さない（その人の普段の許可に従う）
 const RUN_DISALLOWED = ['Edit', 'Write', 'NotebookEdit'];
 let mainSessionId = (args.session && !args.session.includes('${')) ? args.session : findLatestSession(PROJECT_CWD);
@@ -43,6 +47,32 @@ const SPAWN_CWD = cwdOfSession(mainSessionId) || PROJECT_CWD;
 const MAIN_MODE = permissionModeOf(mainSessionId);
 // メインが確認なしで動いているなら、アプリも承認ボタンを挟まない
 const AUTO_RUN = MAIN_MODE === 'bypassPermissions';
+
+// 片付け。Claude に rm -rf を打たせると、権限の確認で止まりやすい。
+// ここで「このスキルが作った作業フォルダか」を確かめてから消すので、ほかの場所は消せない。
+function cleanup(dir) {
+  const fail = (msg) => { console.error(`片付けをやめました: ${msg}`); return 1; };
+  if (typeof dir !== 'string') return fail('作業フォルダを指定してください');
+  let real, st;
+  try { st = fs.lstatSync(dir); real = fs.realpathSync(dir); } catch (_) { console.log('作業フォルダはもうありません'); return 0; }
+  if (!st.isDirectory()) return fail(`${dir} はフォルダではありません`);
+  // mktemp -d "${TMPDIR:-/tmp}/understand-XXXXXX" で作ったもの（一時フォルダの直下、名前が understand-6文字）だけ
+  const roots = [os.tmpdir(), '/tmp'].map((r) => { try { return fs.realpathSync(r); } catch (_) { return null; } }).filter(Boolean);
+  if (!roots.includes(path.dirname(real)) || !/^understand-[A-Za-z0-9]{6}$/.test(path.basename(real))) {
+    return fail(`${dir} は understand の作業フォルダではありません`);
+  }
+  // サーバーがまだ動いていれば止める。PIDが別のプロセスに使い回されていたら止めない
+  try {
+    const pid = Number(fs.readFileSync(path.join(real, 'server.pid'), 'utf8'));
+    if (Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
+      const cmd = require('child_process').execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+      if (cmd.includes('server.js')) process.kill(pid);
+    }
+  } catch (_) {} // 動いていなければ何もしない
+  fs.rmSync(real, { recursive: true, force: true });
+  console.log(`片付けました: ${real}`);
+  return 0;
+}
 
 function parseArgs(argv) {
   const out = {};
@@ -263,11 +293,14 @@ const server = http.createServer(async (req, res) => {
       if (deny) return send(res, 403, { ok: false, error: `${deny}。understand-modeのURLから開き直してください。` });
     }
     if (req.method === 'GET' && url.pathname === '/api/init') {
+      // 本筋は main.html があればHTMLのまま、なければ main.md
+      const htmlPath = path.join(WORK_DIR, 'main.html');
       const mdPath = path.join(WORK_DIR, 'main.md');
-      const markdown = fs.existsSync(mdPath) ? fs.readFileSync(mdPath, 'utf8') : '# 本筋がありません\n\nmain.md が見つかりませんでした。';
+      const html = fs.existsSync(htmlPath) ? fs.readFileSync(htmlPath, 'utf8') : null;
+      const markdown = html != null ? '' : fs.existsSync(mdPath) ? fs.readFileSync(mdPath, 'utf8') : '# 本筋がありません\n\nmain.md が見つかりませんでした。';
       let title = '';
       try { title = fs.readFileSync(path.join(WORK_DIR, 'title.txt'), 'utf8').trim(); } catch (_) {}
-      return send(res, 200, { markdown, title, hasSession: !!mainSessionId, project: path.basename(PROJECT_CWD), autoRun: AUTO_RUN });
+      return send(res, 200, { markdown, html, title, hasSession: !!mainSessionId, project: path.basename(PROJECT_CWD), autoRun: AUTO_RUN });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/ask') {

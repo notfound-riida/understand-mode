@@ -58,8 +58,9 @@ async function init() {
   let data;
   try { data = await fetch('/api/init', { headers: apiHeaders }).then((r) => r.json()); }
   catch (_) { data = { markdown: '# 接続できません', project: '' }; }
-  mainBody.innerHTML = md(data.markdown);
-  mainBody.querySelectorAll('pre > code').forEach((code) => {
+  if (data.html != null) renderMainHtml(data.html);
+  else mainBody.innerHTML = md(data.markdown);
+  if (data.html == null) mainBody.querySelectorAll('pre > code').forEach((code) => {
     if (code.classList.contains('language-mermaid')) {
       const box = el('div', 'diagram-box'); code.parentElement.replaceWith(box); renderMermaid(box, code.textContent);
     } else if (code.classList.contains('language-vega-lite') || code.classList.contains('language-vegalite')) {
@@ -75,6 +76,21 @@ async function init() {
   restore();
   applyView();
   renderAll();
+}
+
+// 本筋がHTMLのとき：元の <style> は本筋の中だけに効くように @scope で包んで残す。スクリプトは動かさない
+function renderMainHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const css = [...doc.querySelectorAll('style')].map((s) => s.textContent).join('\n')
+    .replace(/@import[^;]*;/g, '') // 外へ取りに行かない
+    // html / body / :root あての指定は、本筋の箱（:scope）あてに読み替える
+    .replace(/(^|[{},>+~\s])(?:(?:html|:root)\s+body|html|body|:root)(?=[\s,{.:#\[>+~])/g, '$1:scope');
+  const style = el('style');
+  style.textContent = `@scope (#main-body) {\n${css}\n}`;
+  document.head.append(style);
+  mainBody.classList.remove('md'); // 方眼ノートの文字組みを当てず、元の見た目のまま
+  mainBody.classList.add('html-doc');
+  mainBody.innerHTML = DOMPurify.sanitize(doc.body.innerHTML, { FORBID_TAGS: ['style', 'link'] });
 }
 
 // 本筋のコードに行番号を付ける（diffなら追加・削除行に色）
@@ -175,6 +191,9 @@ window.addEventListener('mouseup', () => {
 });
 board.addEventListener('wheel', (e) => {
   if (e.target.closest('.st-body, .modal')) return; // 付箋の中はスクロールさせる
+  // 本筋のコードが横にはみ出しているときは、横向きのホイールでボードでなくコードを横に送る
+  const pre = e.target.closest('pre');
+  if (pre && !e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) && pre.scrollWidth > pre.clientWidth) return;
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) setZoom(S.zoom * (e.deltaY < 0 ? 1.1 : 0.9), e.clientX, e.clientY);
   else { S.pan.x -= e.deltaX; S.pan.y -= e.deltaY; applyView(); }

@@ -42,9 +42,12 @@ sequenceDiagram
 
 `mktemp -d` で作る使い捨てのフォルダ。
 
+片付けは `node server.js --cleanup <DIR>`。一時フォルダの直下で名前が `understand-` ＋6文字のフォルダだけを消し、`server.pid` のサーバーが動いていれば止める。Claude に `rm -rf` を打たせると権限の確認で止まりやすいので、消してよいかの判断をアプリ側に持たせている。
+
 | ファイル | 書く人 | 中身 |
 | --- | --- | --- |
 | `main.md` | メインのClaude | 本筋（Markdown） |
+| `main.html` | メインのClaude | 本筋（HTML）。あれば `main.md` より優先 |
 | `title.txt` | メインのClaude | 短い題名 |
 | `url.txt` / `server.pid` / `server.log` | server.js | 起動情報 |
 | `return.md` | server.js | メインに返す文（「理解を終える」で作られる） |
@@ -54,7 +57,7 @@ sequenceDiagram
 | API | 内容 |
 | --- | --- |
 | （全API共通） | 起動ごとに作る合言葉を照合する。`Host` と `Origin` も見て、別のページ・別のプロセスからの操作を断る（`denyReason()`）。合言葉はURLの `?t=` でブラウザに渡し、画面は `X-Understand-Token` ヘッダで返す |
-| `GET /api/init` | `main.md`・題名・プロジェクト名・セッションの有無 |
+| `GET /api/init` | `main.md`（`main.html` があれば `html`）・題名・プロジェクト名・セッションの有無 |
 | `POST /api/ask` | 付箋の質問。初回は `{action, anchor, question, sessionId(親), continueSession:false}` で親から**分岐**。続きは `{followUp, sessionId(この付箋), continueSession:true}` で同じセッションに積む |
 | `POST /api/runsql` | SQLの実行。参照だけのSQLか検査し、「いつものやり方で実行して」と頼む。**どの道具を使うかは指定しない**（`--allowedTools` を渡さないので、その人が普段 Claude Code に与えている許可がそのまま使われる）。メインが `bypassPermissions` ならそれも分身に渡す。` ```json {columns, rows}` と ` ```vega-lite`（data は書かせない）を返させる |
 | `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して軽いモデル（既定 sonnet）で作る |
@@ -120,6 +123,9 @@ Sticky = {
 
 - 本筋・付箋の回答は `marked` → `DOMPurify` で描画し、コードブロックを言語で振り分ける。
   - `mermaid` → 図、`sql` → 承認ボタン付きの箱、`json` の `{columns, rows}` → 結果の表、`vega-lite` → 直前の結果を `data.values` に差し込んでグラフ（点をクリックすると子付箋）
+- 本筋がHTML（`main.html`）のときは `renderMainHtml`。本文は `DOMPurify` を通す（スクリプトは消える）。
+  元の `<style>` は `@scope (#main-body)` で包んで本筋の中だけに効かせ、`html` / `body` / `:root` あての指定は `:scope` に読み替える。
+  `@import` と `<link>` は外へ取りに行くので捨てる。方眼ノートの文字組み（`.md`）は当てない。コードの行番号付けもしない。
 - コードブロックの見出し行「`~~~~python path/to/file.py:12`」は、`marked` の renderer で `data-file` / `data-start` にして、**ファイル名と実際の行番号**を表示する。`diff` は追加・削除行に色を付け、`@@` 見出しがあれば変更後の行番号を振る。
 - 本筋のコードは常に行番号付き。選択すると「`file.py 12〜19行目`」を質問に添える。
 - 付箋の出どころの文には `mark.anc` を付け、そこから付箋へ線（SVG の曲線）を引く。描き直すたびに `rehighlight` で付け直す。

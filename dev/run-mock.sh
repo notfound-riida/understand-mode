@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # 偽の claude（dev/mock-claude.js）でサーバーを起動する。Claudeの費用をかけずにUIを触れる。
-# 使い方: bash dev/run-mock.sh [ポート(既定 4502)] [本筋のMarkdown(既定 dev/fixtures/sample-main.md)]
+# 使い方: bash dev/run-mock.sh [ポート(既定 4502)] [本筋のMarkdownかHTML(既定 dev/fixtures/sample-main.md)]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${1:-4502}"
 MAIN="${2:-$ROOT/dev/fixtures/sample-main.md}"
 
 DIR="$(mktemp -d "${TMPDIR:-/tmp}/understand-dev-XXXXXX")"
-cp "$MAIN" "$DIR/main.md"
+case "$MAIN" in
+  *.html|*.htm) cp "$MAIN" "$DIR/main.html" ;;
+  *) cp "$MAIN" "$DIR/main.md" ;;
+esac
 echo "サンプル" > "$DIR/title.txt"
 
 echo "作業フォルダ: $DIR"
