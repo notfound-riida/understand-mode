@@ -24,6 +24,14 @@
   <button id="btn-finish" class="btn-light">理解を終える</button>
 </header>
 
+<div id="search-bar" role="search" hidden>
+  <input id="search-input" type="search" placeholder="本筋と付箋を検索" aria-label="本筋と付箋を検索" autocomplete="off">
+  <span id="search-count" aria-live="polite"></span>
+  <button id="search-prev" aria-label="前へ（Shift+Enter）">↑</button>
+  <button id="search-next" aria-label="次へ（Enter）">↓</button>
+  <button id="search-close" aria-label="閉じる（Esc）">×</button>
+</div>
+
 <main id="board" aria-label="ホワイトボード">
   <div id="world">
     <svg id="wires" aria-hidden="true"></svg>
@@ -81,5 +89,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="search.js"></script>
 </body>
 </html>

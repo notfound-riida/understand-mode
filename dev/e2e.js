@@ -162,6 +162,38 @@ const idle = (page) => page.waitForFunction(() => document.querySelector('#pendi
   }
   await page.screenshot({ path: `${OUT}/6-arranged.png` });
 
+  // 検索（Cmd/Ctrl+F）：本筋と付箋を探し、該当箇所が画面の中央に来るようにボードを動かす
+  await page.click('#btn-fold-all');
+  const panBefore = await page.evaluate(() => ({ ...S.pan }));
+  await page.keyboard.press('Control+f');
+  await page.waitForSelector('#search-bar:not([hidden])');
+  await page.fill('#search-input', 'レシート枚数');
+  await page.waitForTimeout(500);
+  const found = await page.evaluate(() => {
+    const id = S.order.find((k) => /レシート枚数/.test(JSON.stringify(S.stickies[k].messages)));
+    const r = CSS.highlights.get('search-current');
+    const rect = r && [...r][0].getBoundingClientRect();
+    const b = document.querySelector('#board').getBoundingClientRect();
+    return {
+      count: document.querySelector('#search-count').textContent,
+      unfolded: id ? !S.stickies[id].folded : null,
+      centered: rect ? Math.abs(rect.top + rect.height / 2 - (b.top + b.height / 2)) < 40 : false,
+      pan: { ...S.pan },
+    };
+  });
+  if (!/^1 \/ [1-9]/.test(found.count)) errors.push(`検索で見つからない: ${found.count}`);
+  if (found.unfolded !== true) errors.push('たたんだ付箋が検索で開かない');
+  if (!found.centered) errors.push('検索した箇所が画面の中央に来ない');
+  if (found.pan.x === panBefore.x && found.pan.y === panBefore.y) errors.push('検索でボードが動かない');
+  await page.fill('#search-input', '客単価');
+  await page.waitForTimeout(500);
+  await page.press('#search-input', 'Enter');
+  const second = await page.evaluate(() => document.querySelector('#search-count').textContent);
+  if (!/^2 \/ /.test(second)) errors.push(`Enter で次に進まない: ${second}`);
+  await page.screenshot({ path: `${OUT}/6b-search.png` });
+  await page.press('#search-input', 'Escape');
+  if (!(await page.evaluate(() => document.querySelector('#search-bar').hidden))) errors.push('Esc で検索が閉じない');
+
   // 理解を終える
   await page.click('#btn-finish');
   await page.click('#btn-draft');

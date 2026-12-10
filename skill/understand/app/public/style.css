@@ -246,3 +246,15 @@ pre.numbered mark.anc { display: inline; }
 /* Mermaid のラベルに本文の行間・余白が効いて文字が切れるのを防ぐ */
 .diagram-box, .diagram-box * { line-height: 1.3; }
 .diagram-box p { margin: 0; }
+
+/* 検索（Cmd/Ctrl+F）。見つけた箇所は ::highlight で色を付ける（DOM は書き換えない） */
+#search-bar { position: fixed; top: 64px; right: 16px; z-index: 60; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  background: var(--paper-card); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 4px 14px rgba(80,70,40,.14); }
+#search-bar[hidden] { display: none; }
+#search-input { width: 220px; font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 5px; background: #fff; color: var(--ink); }
+#search-bar.none #search-input { border-color: var(--coral); }
+#search-count { min-width: 44px; font-size: 12px; color: var(--ink-soft); text-align: center; }
+#search-bar button { min-width: 28px; height: 28px; border: 1px solid var(--edge); border-radius: 5px; background: transparent; color: var(--ink-soft); cursor: pointer; }
+#search-bar button:hover { background: var(--sand-100); }
+::highlight(search) { background-color: #ffe27a; }
+::highlight(search-current) { background-color: #ff9f43; color: #1d2333; }
